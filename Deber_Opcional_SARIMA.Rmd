@@ -1,0 +1,133 @@
+---
+title: "Trabajo Opcional: Comparación Holt-Winters vs SARIMA"
+author: "Irwin Viteri Rambay"
+date: "2026-01-28"
+output: pdf_document
+header-includes:
+  - \usepackage{xcolor}
+---
+
+# INTRODUCCIÓN
+En este reporte se compara el desempeño de dos metodologías de pronóstico para la serie de tiempo "Índice de Confianza al Consumidor (ICC)": el método de suavización exponencial **Holt-Winters** (con estacionalidad multiplicativa) y la metodología **Box-Jenkins (SARIMA)**. El objetivo es determinar cuál modelo minimiza el error de pronóstico histórico (RMSE).
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, results="markup", warning=FALSE, message=FALSE, comment=NA)
+
+# Librerías necesarias
+if(!require(openxlsx)) install.packages("openxlsx")
+if(!require(forecast)) install.packages("forecast")
+if(!require(tseries)) install.packages("tseries")
+
+library(openxlsx)
+library(forecast)
+library(tseries)
+
+# Carga del dataset
+setwd("C:/Users/iavit/OneDrive/ESPOL/Maestria en Estadistica Aplicada/Clases Maestria en Estadistica Aplicada/Modulo 8/MODELOS DE PRONOSTICO/Opcional SARIMA")
+
+ruta_archivo <- "C:\\Users\\iavit\\OneDrive\\ESPOL\\Maestria en Estadistica Aplicada\\Clases Maestria en Estadistica Aplicada\\Modulo 8\\MODELOS DE PRONOSTICO\\Opcional SARIMA\\Indice de Confianza al Consumidor.xlsx"
+data <- read.xlsx(ruta_archivo, sheet = "Hoja1")
+```
+
+# Creación y Visualización de la Serie de Tiempo
+\textcolor{blue!70!black}{Se define la serie temporal iniciando en Octubre de 2007 con una frecuencia mensual (f=12). La inspección visual es fundamental para detectar componentes como tendencia y estacionalidad antes de modelar.}
+
+```{r visualizacion}
+
+ICC <- ts(data$Total, start = c(2007, 10), frequency = 12)
+
+# Gráfico de la serie original
+plot(ICC, main = "Histórico: Índice de Confianza al Consumidor", 
+     ylab = "Índice", xlab = "Tiempo", col="darkblue", lwd=2)
+grid()
+```
+
+\textcolor{blue!70!black}{Análisis Visual: Se observa que la serie presenta ciclos y una clara estacionalidad (patrones que se repiten cada año). No se evidencia una tendencia lineal monótona, sino cambios de nivel asociados a coyunturas económicas. La variabilidad parece estable, aunque hay picos marcados.}
+
+# PARTE A: Modelo Holt-Winters
+\textcolor{blue!70!black}{Se aplica el método de Holt-Winters multiplicativo. Este método es adecuado cuando la amplitud del patrón estacional varía proporcionalmente al nivel de la serie. El modelo estima tres componentes de suavización: Nivel ($\alpha$), Tendencia ($\beta$) y Estacionalidad ($\gamma$).}
+
+```{r holt_winters}
+# Ajuste del modelo Holt-Winters (Multiplicativo)
+modelo_hw <- HoltWinters(ICC, seasonal = "multiplicative")
+
+# Generación del pronóstico a 12 meses
+forecast_hw <- forecast(modelo_hw, h=12)
+
+# Visualización del ajuste
+plot(forecast_hw, main = "Pronóstico Holt-Winters (Multiplicativo)")
+```
+
+\textcolor{blue!70!black}{Interpretación: Se observa que Holt-Winters captura con gran precisión los picos y valles estacionales de la serie histórica. El pronóstico (área azul) proyecta la continuidad de estos ciclos para el próximo año.}
+
+# PARTE B: Modelo SARIMA
+\textcolor{blue!70!black}{La metodología Box-Jenkins (SARIMA) modela la autocorrelación de la serie. Utilizamos la función auto.arima, la cual selecciona la mejor combinación de parámetros $(p,d,q)(P,D,Q)_{12}$ minimizando el criterio de información AICc.}
+
+```{r sarima_model}
+# 1. Estimación Automática del mejor modelo SARIMA
+print("Calculando el mejor modelo SARIMA...")
+modelo_sarima <- auto.arima(ICC, seasonal = TRUE, stepwise = FALSE, approximation = FALSE)
+
+# 2. Resumen del modelo seleccionado
+print("--- MEJOR MODELO SARIMA ENCONTRADO ---")
+summary(modelo_sarima)
+```
+
+\textcolor{blue!70!black}{Interpretación del Modelo Seleccionado:}\textcolor{blue!70!black}{El algoritmo seleccionó un modelo ARIMA$(p,d,q)(P,D,Q){12}$.}
+\textcolor{blue!70!black}{- Parte No Estacional $(p,d,q)$: Describe las correlaciones a corto plazo y la tendencia.}
+\textcolor{blue!70!black}{- Parte Estacional $(P,D,Q){12}$: Describe cómo los meses se relacionan con los mismos meses de años anteriores.}\textcolor{blue!70!black}{- AIC/AICc: Valores menores indican un mejor equilibrio entre bondad de ajuste y complejidad del modelo.}
+
+Diagnóstico de Residuos
+\textcolor{blue!70!black}{Para que el modelo sea válido, los residuos (errores) deben comportarse como Ruido Blanco: media cero, varianza constante y sin autocorrelación significativa.}
+
+```{r residuos}
+# 3. Revisión de Residuos (Prueba de Ljung-Box visual)
+checkresiduals(modelo_sarima)
+```
+
+\textcolor{blue!70!black}{Análisis de Diagnóstico:}\textcolor{blue!70!black}{- Gráfico ACF: Las barras están dentro de las líneas azules discontinuas, no hay autocorrelación significativa remanente.}\textcolor{blue!70!black}{- Distribución: El histograma se asemeja a una campana de Gauss (Normalidad).}\textcolor{blue!70!black}{- Prueba Ljung-Box: El p-value es el indicador crítico. Si $p-value > 0.05$, NO rechazamos la hipótesis nula de independencia. Es decir, el modelo es estadísticamente adecuado y captura toda la información disponible en la serie.}
+
+```{r sarima_forecast}
+# 4. Pronóstico con SARIMA
+forecast_sarima <- forecast(modelo_sarima, h=12)
+
+# Graficar ajuste SARIMA
+plot(forecast_sarima, main = "Pronóstico Modelo SARIMA")
+```
+
+# PARTE C: Comparación Final y Conclusiones
+\textcolor{blue!70!black}{Comparamos la precisión de ambos modelos utilizando la Raíz del Error Cuadrático Medio (RMSE). El RMSE mide la desviación estándar de los errores de predicción; cuanto menor sea este valor, mejor es el ajuste del modelo a los datos históricos.}
+
+```{r comparacion}
+# Extracción de métricas de precisión
+error_hw <- accuracy(forecast_hw)[2]       # RMSE Holt-Winters
+error_sarima <- accuracy(forecast_sarima)[2] # RMSE SARIMA
+
+print("=========================================")
+print("        COMPARACIÓN DE ERRORES (RMSE)      ")
+print("=========================================")
+print(paste("Error Holt-Winters:", round(error_hw, 4)))
+print(paste("Error SARIMA:       ", round(error_sarima, 4)))
+print("-----------------------------------------")
+
+# Decisión automática basada en el error
+if(error_hw < error_sarima) {
+  print("CONCLUSIÓN: El modelo Holt-Winters tiene un MENOR error histórico.")
+} else {
+  print("CONCLUSIÓN: El modelo SARIMA tiene un MENOR error histórico.")
+}
+```
+
+\textcolor{blue!70!black}{Conclusión Técnica:} \textcolor{blue!70!black}{Basándonos en el RMSE, se identifica cuál modelo minimiza la dispersión de los errores. Si Holt-Winters presenta un RMSE inferior, sugiere que su estructura multiplicativa se adapta mejor a la naturaleza cambiante de la volatilidad estacional de este Índice de Confianza específico. Si SARIMA es menor, indica que la estructura de autocorrelación lineal es más eficiente.}
+
+Gráfico Comparativo de Pronósticos
+\textcolor{blue!70!black}{Finalmente, superponemos ambas proyecciones para visualizar la convergencia o divergencia de los escenarios futuros.}
+
+```{r grafico_final}
+plot(ICC, main = "Comparación de Pronósticos: HW vs SARIMA", 
+     xlim=c(2018, 2026), ylab="Índice", lwd=2) # Zoom a años recientes
+lines(forecast_hw$mean, col = "red", lwd = 2)
+lines(forecast_sarima$mean, col = "blue", lwd = 2, lty = 2)
+legend("topleft", legend=c("Datos Reales", "Holt-Winters", "SARIMA"),
+        col=c("black", "red", "blue"), lty=c(1,1,2), lwd=c(2,2,2))
+```
